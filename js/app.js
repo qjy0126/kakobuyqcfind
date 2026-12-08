@@ -176,13 +176,13 @@
   async function loadProducts() {
     let data = null;
     try {
-      const res = await fetch("./api/products");
+      const res = await fetch("/api/products");
       if (res.ok) data = await res.json();
     } catch (_) {
       /* static hosting has no API */
     }
     if (!data || !data.ok) {
-      const res = await fetch("./data/products.json");
+      const res = await fetch("/data/products.json");
       data = await res.json();
     }
     state.products = data.products || [];

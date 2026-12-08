@@ -2,7 +2,7 @@ window.QC_I18N = {
   en: {
     brandSub: "QC photos & videos",
     heroKicker: "Warehouse QC desk",
-    heroTitle: "Kakobuy QC",
+    heroTitle: "Kakobuy QC Find",
     heroBody:
       "Browse QC photos and videos for each find. Open a product, switch between stills and clip, then buy on Kakobuy.",
     searchPlaceholder: "Search products…",
@@ -20,7 +20,7 @@ window.QC_I18N = {
   zh: {
     brandSub: "QC 图与视频",
     heroKicker: "仓库质检台",
-    heroTitle: "Kakobuy QC",
+    heroTitle: "Kakobuy QC Find",
     heroBody: "浏览每个商品的 QC 图与视频。点开商品，在图片和视频间切换，再去 Kakobuy 下单。",
     searchPlaceholder: "搜索商品…",
     count: "{n} 个商品",

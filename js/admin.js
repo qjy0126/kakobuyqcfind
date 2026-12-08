@@ -96,7 +96,7 @@
       e.preventDefault();
       try {
         setStatus("登录中…");
-        await login($("#password").value);
+        await login(($("#password").value || "").trim());
         setStatus("已登录");
       } catch (err) {
         setStatus(err.message || "login failed", true);
@@ -124,6 +124,22 @@
           return;
         }
         setStatus(err.message || "upload failed", true);
+      }
+    });
+
+    $("#publish-btn").addEventListener("click", async () => {
+      try {
+        setStatus("正在发布到 https://kakobuyqcfind.com/ …");
+        const data = await api("/api/publish", { method: "POST", body: "{}" });
+        if (!data.ok) throw new Error(data.error || "publish failed");
+        setStatus("已发布：" + (data.url || "https://kakobuyqcfind.com/"));
+      } catch (err) {
+        if (err.status === 401) {
+          logout();
+          setStatus("登录已过期，请重新登录", true);
+          return;
+        }
+        setStatus(err.message || "publish failed", true);
       }
     });
 
