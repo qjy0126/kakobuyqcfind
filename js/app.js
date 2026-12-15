@@ -252,8 +252,9 @@
       .map((p, i) => {
         const coverPath = String(p.cover || "").replace(/^\.\//, "").replace(/^\/+/, "");
         const n = (p.images || []).length;
+        const href = `product.html?id=${encodeURIComponent(p.id)}`;
         return `
-        <article class="card" data-id="${escapeHtml(p.id)}" style="animation-delay:${Math.min(i, 10) * 40}ms">
+        <a class="card" href="${href}" data-id="${escapeHtml(p.id)}" style="animation-delay:${Math.min(i, 10) * 40}ms">
           <div class="card-badges">
             <span class="badge photos">${n} Photos</span>
             ${p.qc ? `<span class="badge video">QC</span>` : ""}
@@ -268,7 +269,7 @@
               <span class="card-cta">Open QC</span>
             </div>
           </div>
-        </article>`;
+        </a>`;
       })
       .join("");
 
@@ -435,12 +436,6 @@
     $("#load-more").addEventListener("click", () => {
       state.visible += PAGE_SIZE;
       renderGrid();
-    });
-
-    $("#grid").addEventListener("click", (e) => {
-      const card = e.target.closest(".card");
-      if (!card) return;
-      openLightbox(card.dataset.id);
     });
 
     $("#grid").addEventListener(

@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://kakobuyqcfind.com/sitemap.xml
+Sitemap: https://kakobuyqcfind.com/sitemap-pages.xml
