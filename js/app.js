@@ -2,9 +2,10 @@
   const AFFCODE = "9v88f";
   const ITEM_BASE = "https://item2.kakobuy.com/item/details";
   const PAGE_SIZE = 48;
-  const CATALOG_URLS = [
-    "https://cdn.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
+  const LOCAL_CATALOG = "data/catalog.json";
+  const CATALOG_FALLBACKS = [
     "https://fastly.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
+    "https://cdn.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
     "https://gcore.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
     "https://raw.githubusercontent.com/qjy0126/kakobuyqcsheets/main/js/catalog.js",
   ];
@@ -72,6 +73,12 @@
     return `${ITEM_BASE}?url=${encodeURIComponent(src)}&affcode=${AFFCODE}`;
   }
 
+  function expandImage(id) {
+    if (!id) return "";
+    if (/^https?:\/\//i.test(id) || id.includes("/")) return id;
+    return `img/products/${id}.webp`;
+  }
+
   function imgUrl(path) {
     const s = String(path || "");
     if (!s) return "";
@@ -89,7 +96,7 @@
     img.src = IMG_CDNS[idx] + path;
   }
 
-  function normalize(raw) {
+  function normalizeRaw(raw) {
     const gallery = Array.isArray(raw.gallery) && raw.gallery.length
       ? raw.gallery
       : raw.image
@@ -110,6 +117,29 @@
       seller: raw.seller || "",
       source: raw.source || "",
       summary: raw.summary || "",
+    };
+  }
+
+  function normalizeSlim(p) {
+    const cover = expandImage(p.i);
+    const galleryIds = Array.isArray(p.g) && p.g.length ? p.g : p.i ? [p.i] : [];
+    const images = galleryIds.map(expandImage);
+    const sourceUrl = p.s || "";
+    return {
+      id: p.id,
+      title: p.t || p.id,
+      price: Number(p.p || 0),
+      rating: Number(p.r || 0),
+      images: images.length ? images : cover ? [cover] : [],
+      cover,
+      sourceUrl,
+      buyUrl: buyUrl(sourceUrl),
+      qc: Boolean(p.q),
+      category: String(p.c || "other").toLowerCase(),
+      collection: p.b || "",
+      seller: p.se || "",
+      source: "",
+      summary: "",
     };
   }
 
@@ -193,10 +223,7 @@
     if (!nav) return;
     const cats = categoryList();
     const total = state.products.length;
-    const buttons = [
-      { slug: "all", label: "All", count: total },
-      ...cats,
-    ];
+    const buttons = [{ slug: "all", label: "All", count: total }, ...cats];
     nav.innerHTML = buttons
       .map(
         (c) => `
@@ -232,7 +259,7 @@
             ${p.qc ? `<span class="badge video">QC</span>` : ""}
           </div>
           <div class="card-media">
-            <img src="${imgUrl(p.cover)}" data-path="${escapeHtml(coverPath)}" data-cdn="0" alt="${escapeHtml(p.title)}" loading="lazy" />
+            <img src="${imgUrl(p.cover)}" data-path="${escapeHtml(coverPath)}" data-cdn="0" alt="${escapeHtml(p.title)}" loading="lazy" decoding="async" />
           </div>
           <div class="card-body">
             <h3>${escapeHtml(p.title)}</h3>
@@ -295,7 +322,7 @@
         const c = String(srcPathItem).replace(/^\.\//, "").replace(/^\/+/, "");
         return `
           <button type="button" data-index="${i}" class="${i === state.photoIndex ? "active" : ""}">
-            <img src="${imgUrl(srcPathItem)}" data-path="${escapeHtml(c)}" data-cdn="0" alt="" loading="lazy" />
+            <img src="${imgUrl(srcPathItem)}" data-path="${escapeHtml(c)}" data-cdn="0" alt="" loading="lazy" decoding="async" />
           </button>`;
       })
       .join("");
@@ -310,26 +337,58 @@
     renderLightbox();
   }
 
-  function loadScript(url) {
+  function fetchJson(url, ms = 20000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    return fetch(url, { signal: ctrl.signal, cache: "force-cache" })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .finally(() => clearTimeout(timer));
+  }
+
+  function loadScript(url, ms = 25000) {
     return new Promise((resolve, reject) => {
       const s = document.createElement("script");
+      const timer = setTimeout(() => {
+        s.remove();
+        reject(new Error(`Timeout ${url}`));
+      }, ms);
       s.src = url;
       s.async = true;
-      s.onload = () => resolve(url);
-      s.onerror = () => reject(new Error(`Failed ${url}`));
+      s.onload = () => {
+        clearTimeout(timer);
+        resolve(url);
+      };
+      s.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error(`Failed ${url}`));
+      };
       document.head.appendChild(s);
     });
   }
 
-  async function loadCatalog() {
+  async function loadLocalCatalog() {
+    const data = await fetchJson(LOCAL_CATALOG, 15000);
+    const list = data.products || [];
+    if (!list.length) throw new Error("Local catalog empty");
+    if (data.v === 1 || (list[0] && list[0].t !== undefined)) {
+      state.products = list.map(normalizeSlim);
+    } else {
+      state.products = list.map(normalizeRaw);
+    }
+  }
+
+  async function loadRemoteCatalog() {
     window.KF = window.KF || {};
     let lastErr = null;
-    for (const url of CATALOG_URLS) {
+    for (const url of CATALOG_FALLBACKS) {
       try {
         await loadScript(url);
         const raw = (window.KF && window.KF.products) || window.PRODUCTS || [];
         if (Array.isArray(raw) && raw.length) {
-          state.products = raw.map(normalize);
+          state.products = raw.map(normalizeRaw);
           return;
         }
         lastErr = new Error("Catalog empty after " + url);
@@ -338,6 +397,16 @@
       }
     }
     throw lastErr || new Error("Failed to load catalog");
+  }
+
+  async function loadCatalog() {
+    try {
+      await loadLocalCatalog();
+    } catch (err) {
+      console.warn("Local catalog failed, trying CDN…", err);
+      $("#grid").innerHTML = `<div class="empty">Local cache missed — loading CDN fallback…</div>`;
+      await loadRemoteCatalog();
+    }
   }
 
   function resetVisibleAndRender() {
@@ -432,6 +501,6 @@
     .then(() => renderGrid())
     .catch((err) => {
       console.error(err);
-      $("#grid").innerHTML = `<div class="empty">Failed to load remote catalog.</div>`;
+      $("#grid").innerHTML = `<div class="empty">Failed to load catalog. Refresh and try again.</div>`;
     });
 })();
