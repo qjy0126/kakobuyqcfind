@@ -1,90 +1,116 @@
 (() => {
+  const AFFCODE = "9v88f";
+  const ITEM_BASE = "https://item2.kakobuy.com/item/details";
+  const PAGE_SIZE = 48;
+  const CATALOG_URLS = [
+    "https://cdn.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
+    "https://fastly.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
+    "https://gcore.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/js/catalog.js",
+    "https://raw.githubusercontent.com/qjy0126/kakobuyqcsheets/main/js/catalog.js",
+  ];
+  const IMG_CDNS = [
+    "https://cdn.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/",
+    "https://fastly.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/",
+    "https://gcore.jsdelivr.net/gh/qjy0126/kakobuyqcsheets@main/",
+    "https://raw.githubusercontent.com/qjy0126/kakobuyqcsheets/main/",
+  ];
+  const CATEGORY_ORDER = [
+    "shoes",
+    "jackets",
+    "hoodies",
+    "t-shirts",
+    "sets",
+    "pants",
+    "shorts",
+    "jeans",
+    "jersey",
+    "headwear",
+    "bags",
+    "accessories",
+    "watches",
+    "underwear",
+    "perfume",
+    "other",
+  ];
+  const CATEGORY_LABELS = {
+    shoes: "Shoes",
+    jackets: "Jackets",
+    hoodies: "Hoodies",
+    "t-shirts": "T-Shirts",
+    sets: "Sets",
+    pants: "Pants",
+    shorts: "Shorts",
+    jeans: "Jeans",
+    jersey: "Jersey",
+    headwear: "Headwear",
+    bags: "Bags",
+    accessories: "Accessories",
+    watches: "Watches",
+    underwear: "Underwear",
+    perfume: "Perfume",
+    other: "Other",
+  };
+
   const state = {
-    lang: localStorage.getItem("qc-lang") || "zh",
     products: [],
     query: "",
+    category: "all",
+    sort: "default",
+    visible: PAGE_SIZE,
     activeId: null,
-    mode: "photos", // photos | video
     photoIndex: 0,
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-  const t = (key) => {
-    const pack = window.QC_I18N[state.lang] || window.QC_I18N.en;
-    return pack[key] || key;
-  };
+  const money = (p) => `$${Number(p.price || 0).toFixed(2)}`;
 
-  const titleOf = (p) => {
-    const title = p.title || {};
-    return title[state.lang] || title.en || title.zh || p.id;
-  };
-
-  const money = (p) => {
-    const n = Number(p.price || 0);
-    return `$${n.toFixed(2)}`;
-  };
-
-  // Relative to page / <base href> so /qc/ and root both work.
-  const assetUrl = (path) => String(path || "").replace(/^\/+/, "");
-
-  function applyStaticCopy() {
-    $$("[data-i18n]").forEach((el) => {
-      const key = el.getAttribute("data-i18n");
-      el.textContent = t(key);
-    });
-    $$("[data-i18n-placeholder]").forEach((el) => {
-      const key = el.getAttribute("data-i18n-placeholder");
-      el.setAttribute("placeholder", t(key));
-    });
-    $$(".lang-switch button").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.lang === state.lang);
-    });
+  function buyUrl(sourceUrl) {
+    const src = String(sourceUrl || "").trim();
+    if (!src) return "#";
+    return `${ITEM_BASE}?url=${encodeURIComponent(src)}&affcode=${AFFCODE}`;
   }
 
-  function filtered() {
-    const q = state.query.trim().toLowerCase();
-    if (!q) return state.products;
-    return state.products.filter((p) => {
-      const blob = `${titleOf(p)} ${p.id}`.toLowerCase();
-      return blob.includes(q);
-    });
+  function imgUrl(path) {
+    const s = String(path || "");
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) return s;
+    const clean = s.replace(/^\.\//, "").replace(/^\/+/, "");
+    return IMG_CDNS[0] + clean;
   }
 
-  function renderGrid() {
-    const grid = $("#grid");
-    const list = filtered();
-    $("#count").textContent = t("count").replace("{n}", String(list.length));
+  function onImgError(img) {
+    const path = img.dataset.path;
+    let idx = Number(img.dataset.cdn || 0);
+    if (!path || idx >= IMG_CDNS.length - 1) return;
+    idx += 1;
+    img.dataset.cdn = String(idx);
+    img.src = IMG_CDNS[idx] + path;
+  }
 
-    if (!list.length) {
-      grid.innerHTML = `<div class="empty">${t("empty")}</div>`;
-      return;
-    }
-
-    grid.innerHTML = list
-      .map((p, i) => {
-        const hasVideo = Boolean(p.video);
-        const cover = p.cover || (p.images && p.images[0]) || "";
-        return `
-        <article class="card" data-id="${p.id}" style="animation-delay:${Math.min(i, 10) * 40}ms">
-          <div class="card-badges">
-            <span class="badge photos">${(p.images || []).length} ${t("photos")}</span>
-            ${hasVideo ? `<span class="badge video">${t("video")}</span>` : ""}
-          </div>
-          <div class="card-media">
-            <img src="${assetUrl(cover)}" alt="${escapeHtml(titleOf(p))}" loading="lazy" />
-          </div>
-          <div class="card-body">
-            <h3>${escapeHtml(titleOf(p))}</h3>
-            <div class="card-meta">
-              <span class="price">${money(p)}</span>
-              <span class="card-cta">${t("openQc")}</span>
-            </div>
-          </div>
-        </article>`;
-      })
-      .join("");
+  function normalize(raw) {
+    const gallery = Array.isArray(raw.gallery) && raw.gallery.length
+      ? raw.gallery
+      : raw.image
+        ? [raw.image]
+        : [];
+    return {
+      id: raw.id,
+      title: raw.title || raw.id,
+      price: Number(raw.price || 0),
+      rating: Number(raw.rating || 0),
+      images: gallery,
+      cover: raw.image || gallery[0] || "",
+      sourceUrl: raw.sourceUrl || "",
+      buyUrl: buyUrl(raw.sourceUrl),
+      qc: Boolean(raw.qc),
+      category: String(raw.category || "other").toLowerCase(),
+      collection: raw.collection || "",
+      seller: raw.seller || "",
+      source: raw.source || "",
+      summary: raw.summary || "",
+    };
   }
 
   function escapeHtml(s) {
@@ -95,13 +121,145 @@
       .replaceAll('"', "&quot;");
   }
 
+  function labelOf(slug) {
+    if (CATEGORY_LABELS[slug]) return CATEGORY_LABELS[slug];
+    return slug
+      .split(/[-_\s]+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+  }
+
+  function categoryList() {
+    const counts = new Map();
+    state.products.forEach((p) => {
+      const key = p.category || "other";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    const known = CATEGORY_ORDER.filter((c) => counts.has(c));
+    const rest = [...counts.keys()]
+      .filter((c) => !CATEGORY_ORDER.includes(c))
+      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+    return [...known, ...rest].map((slug) => ({
+      slug,
+      label: labelOf(slug),
+      count: counts.get(slug) || 0,
+    }));
+  }
+
+  function filtered() {
+    const q = state.query.trim().toLowerCase();
+    let list = state.products;
+    if (state.category !== "all") {
+      list = list.filter((p) => p.category === state.category);
+    }
+    if (q) {
+      list = list.filter((p) => {
+        const blob = `${p.title} ${p.id} ${p.collection} ${p.category} ${p.seller} ${p.source} ${p.summary}`.toLowerCase();
+        return blob.includes(q);
+      });
+    }
+    const sorted = list.slice();
+    switch (state.sort) {
+      case "rating":
+        sorted.sort((a, b) => b.rating - a.rating || a.title.localeCompare(b.title));
+        break;
+      case "price-asc":
+        sorted.sort((a, b) => a.price - b.price || a.title.localeCompare(b.title));
+        break;
+      case "price-desc":
+        sorted.sort((a, b) => b.price - a.price || a.title.localeCompare(b.title));
+        break;
+      case "title":
+        sorted.sort((a, b) => a.title.localeCompare(b.title));
+        break;
+      default:
+        break;
+    }
+    return sorted;
+  }
+
+  function syncUrl() {
+    const params = new URLSearchParams();
+    if (state.query.trim()) params.set("q", state.query.trim());
+    if (state.category !== "all") params.set("cat", state.category);
+    if (state.sort !== "default") params.set("sort", state.sort);
+    const qs = params.toString();
+    const next = qs ? `${location.pathname}?${qs}` : location.pathname;
+    history.replaceState(null, "", next);
+  }
+
+  function renderFilters() {
+    const nav = $("#filters");
+    if (!nav) return;
+    const cats = categoryList();
+    const total = state.products.length;
+    const buttons = [
+      { slug: "all", label: "All", count: total },
+      ...cats,
+    ];
+    nav.innerHTML = buttons
+      .map(
+        (c) => `
+        <button type="button" class="filter-chip${state.category === c.slug ? " active" : ""}" data-cat="${escapeHtml(c.slug)}">
+          ${escapeHtml(c.label)} <span>${c.count}</span>
+        </button>`
+      )
+      .join("");
+  }
+
+  function renderGrid() {
+    const grid = $("#grid");
+    const list = filtered();
+    const shown = list.slice(0, state.visible);
+    $("#count").textContent = `${list.length} products`;
+    renderFilters();
+    syncUrl();
+
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty">No products match your search or category.</div>`;
+      $("#load-more").classList.add("hidden");
+      return;
+    }
+
+    grid.innerHTML = shown
+      .map((p, i) => {
+        const coverPath = String(p.cover || "").replace(/^\.\//, "").replace(/^\/+/, "");
+        const n = (p.images || []).length;
+        return `
+        <article class="card" data-id="${escapeHtml(p.id)}" style="animation-delay:${Math.min(i, 10) * 40}ms">
+          <div class="card-badges">
+            <span class="badge photos">${n} Photos</span>
+            ${p.qc ? `<span class="badge video">QC</span>` : ""}
+          </div>
+          <div class="card-media">
+            <img src="${imgUrl(p.cover)}" data-path="${escapeHtml(coverPath)}" data-cdn="0" alt="${escapeHtml(p.title)}" loading="lazy" />
+          </div>
+          <div class="card-body">
+            <h3>${escapeHtml(p.title)}</h3>
+            <div class="card-meta">
+              <span class="price">${money(p)}</span>
+              <span class="card-cta">Open QC</span>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join("");
+
+    const more = $("#load-more");
+    if (shown.length < list.length) {
+      more.classList.remove("hidden");
+      more.textContent = `Load more (${shown.length}/${list.length})`;
+    } else {
+      more.classList.add("hidden");
+    }
+  }
+
   function activeProduct() {
     return state.products.find((p) => p.id === state.activeId) || null;
   }
 
-  function openLightbox(id, mode = "photos") {
+  function openLightbox(id) {
     state.activeId = id;
-    state.mode = mode;
     state.photoIndex = 0;
     $("#lightbox").classList.add("open");
     document.body.style.overflow = "hidden";
@@ -111,12 +269,6 @@
   function closeLightbox() {
     $("#lightbox").classList.remove("open");
     document.body.style.overflow = "";
-    const video = $("#viewer-video");
-    if (video) {
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
-    }
     state.activeId = null;
   }
 
@@ -124,103 +276,123 @@
     const p = activeProduct();
     if (!p) return;
 
-    $("#lb-title").textContent = titleOf(p);
+    $("#lb-title").textContent = p.title;
     $("#lb-price").textContent = money(p);
     $("#lb-buy").href = p.buyUrl || "#";
-    $("#lb-hint").textContent =
-      state.mode === "video" && !p.video ? t("noVideo") : "";
-
-    $$(".tabs button").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mode === state.mode);
-    });
 
     const img = $("#viewer-img");
-    const video = $("#viewer-video");
     const nav = $("#viewer-nav");
     const thumbs = $("#thumbs");
-
-    if (state.mode === "video" && p.video) {
-      img.classList.add("hidden");
-      video.classList.remove("hidden");
-      video.src = assetUrl(p.video);
-      nav.classList.add("hidden");
-      thumbs.innerHTML = "";
-    } else {
-      video.pause();
-      video.classList.add("hidden");
-      img.classList.remove("hidden");
-      const images = p.images || [];
-      const src = images[state.photoIndex] || p.cover || "";
-      img.src = src ? assetUrl(src) : "";
-      nav.classList.toggle("hidden", images.length < 2);
-      thumbs.innerHTML = images
-        .map(
-          (srcPath, i) => `
+    const images = p.images || [];
+    const srcPath = images[state.photoIndex] || p.cover || "";
+    const clean = String(srcPath).replace(/^\.\//, "").replace(/^\/+/, "");
+    img.src = imgUrl(srcPath);
+    img.dataset.path = clean;
+    img.dataset.cdn = "0";
+    nav.classList.toggle("hidden", images.length < 2);
+    thumbs.innerHTML = images
+      .map((srcPathItem, i) => {
+        const c = String(srcPathItem).replace(/^\.\//, "").replace(/^\/+/, "");
+        return `
           <button type="button" data-index="${i}" class="${i === state.photoIndex ? "active" : ""}">
-            <img src="${assetUrl(srcPath)}" alt="" loading="lazy" />
-          </button>`
-        )
-        .join("");
-    }
+            <img src="${imgUrl(srcPathItem)}" data-path="${escapeHtml(c)}" data-cdn="0" alt="" loading="lazy" />
+          </button>`;
+      })
+      .join("");
   }
 
   function shiftPhoto(delta) {
     const p = activeProduct();
-    if (!p || state.mode !== "photos") return;
+    if (!p) return;
     const n = (p.images || []).length;
     if (!n) return;
     state.photoIndex = (state.photoIndex + delta + n) % n;
     renderLightbox();
   }
 
-  async function loadProducts() {
-    let data = null;
-    try {
-      const res = await fetch("/api/products");
-      if (res.ok) data = await res.json();
-    } catch (_) {
-      /* static hosting has no API */
+  function loadScript(url) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = url;
+      s.async = true;
+      s.onload = () => resolve(url);
+      s.onerror = () => reject(new Error(`Failed ${url}`));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function loadCatalog() {
+    window.KF = window.KF || {};
+    let lastErr = null;
+    for (const url of CATALOG_URLS) {
+      try {
+        await loadScript(url);
+        const raw = (window.KF && window.KF.products) || window.PRODUCTS || [];
+        if (Array.isArray(raw) && raw.length) {
+          state.products = raw.map(normalize);
+          return;
+        }
+        lastErr = new Error("Catalog empty after " + url);
+      } catch (err) {
+        lastErr = err;
+      }
     }
-    if (!data || !data.ok) {
-      const res = await fetch("/data/products.json");
-      data = await res.json();
-    }
-    state.products = data.products || [];
+    throw lastErr || new Error("Failed to load catalog");
+  }
+
+  function resetVisibleAndRender() {
+    state.visible = PAGE_SIZE;
     renderGrid();
   }
 
   function bind() {
-    $$(".lang-switch button").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.lang = btn.dataset.lang;
-        localStorage.setItem("qc-lang", state.lang);
-        applyStaticCopy();
-        renderGrid();
-        if (state.activeId) renderLightbox();
-      });
-    });
-
     $("#search").addEventListener("input", (e) => {
       state.query = e.target.value;
+      resetVisibleAndRender();
+    });
+
+    $("#sort").addEventListener("change", (e) => {
+      state.sort = e.target.value || "default";
+      resetVisibleAndRender();
+    });
+
+    $("#filters").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-cat]");
+      if (!btn) return;
+      state.category = btn.dataset.cat || "all";
+      resetVisibleAndRender();
+    });
+
+    $("#load-more").addEventListener("click", () => {
+      state.visible += PAGE_SIZE;
       renderGrid();
     });
 
     $("#grid").addEventListener("click", (e) => {
       const card = e.target.closest(".card");
       if (!card) return;
-      openLightbox(card.dataset.id, "photos");
+      openLightbox(card.dataset.id);
     });
+
+    $("#grid").addEventListener(
+      "error",
+      (e) => {
+        if (e.target && e.target.tagName === "IMG") onImgError(e.target);
+      },
+      true
+    );
+
+    $("#lightbox").addEventListener(
+      "error",
+      (e) => {
+        if (e.target && e.target.tagName === "IMG") onImgError(e.target);
+      },
+      true
+    );
 
     $("#lb-close").addEventListener("click", closeLightbox);
     $("#lightbox").addEventListener("click", (e) => {
       if (e.target.id === "lightbox") closeLightbox();
-    });
-
-    $$(".tabs button").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.mode = btn.dataset.mode;
-        renderLightbox();
-      });
     });
 
     $("#prev-photo").addEventListener("click", () => shiftPhoto(-1));
@@ -241,10 +413,25 @@
     });
   }
 
-  applyStaticCopy();
   bind();
-  loadProducts().catch((err) => {
-    console.error(err);
-    $("#grid").innerHTML = `<div class="empty">Failed to load products. Start server.py</div>`;
-  });
+  const params = new URLSearchParams(location.search);
+  const q = params.get("q");
+  const cat = params.get("cat");
+  const sort = params.get("sort");
+  if (q) {
+    state.query = q;
+    $("#search").value = q;
+  }
+  if (cat) state.category = cat.toLowerCase();
+  if (sort) {
+    state.sort = sort;
+    $("#sort").value = sort;
+  }
+  $("#grid").innerHTML = `<div class="empty">Loading catalog…</div>`;
+  loadCatalog()
+    .then(() => renderGrid())
+    .catch((err) => {
+      console.error(err);
+      $("#grid").innerHTML = `<div class="empty">Failed to load remote catalog.</div>`;
+    });
 })();
